@@ -1,13 +1,15 @@
-# SAR Stage-1 Conditioning
+# SAR Image Conditioning for Maritime Ship Detection
 
-![Python](https://img.shields.io/badge/python-3.10%2B-blue)
-![License: MIT](https://img.shields.io/badge/license-MIT-green)
-![Tests](https://img.shields.io/badge/tests-40%20passing-brightgreen)
-![Domain](https://img.shields.io/badge/domain-SAR%20%2F%20remote%20sensing-slateblue)
+**Python · Synthetic aperture radar · Computer vision · YOLO**
 
-**Stage-1 SAR conditioning, denoising, and validation for maritime SAR imagery.**
+Does a cleaner radar image improve ship detection? I tested preprocessing methods against two different goals.
 
-This repo screens practical SAR conditioning routes between standard SAR product formation and downstream AI. It does **not** claim that denoising always helps. It asks which conditioning route helps which task, under which data domain, and with what evidence.
+| Experiment | Finding |
+| --- | --- |
+| Image quality on 100 paired images | Bundle A raised PSNR from 18.08 to 19.46 dB. |
+| Ship detection on SSDD and HRSID | Raw images gave the highest mAP in this YOLO experiment, 0.4894 and 0.6486 respectively. |
+
+[Results](#results) · [Routing guide](#routing-guide) · [Run the pipeline](#how-to-run) · [Streamlit app](#streamlit-app)
 
 ![Stage-1 pipeline overview](results/public/figures/readme/stage1_pipeline_overview.svg)
 
