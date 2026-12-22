@@ -2,11 +2,11 @@
 
 **Python · Synthetic aperture radar · Computer vision · YOLO**
 
-Does a cleaner radar image improve ship detection? I tested preprocessing methods against two different goals.
+Does a cleaner radar image make ships easier to detect? I measured image quality and ship detection separately.
 
 | Experiment | Finding |
 | --- | --- |
-| Image quality on 100 paired images | Bundle A raised PSNR from 18.08 to 19.46 dB. |
+| Image quality on 100 paired images | Bundle B raised mean PSNR from 18.08 to 20.31 dB. |
 | Ship detection on SSDD and HRSID | Raw images gave the highest mAP in this YOLO experiment, 0.4894 and 0.6486 respectively. |
 
 [Results](#results) · [Routing guide](#routing-guide) · [Run the pipeline](#how-to-run) · [Streamlit app](#streamlit-app)
@@ -15,24 +15,24 @@ Does a cleaner radar image improve ship detection? I tested preprocessing method
 
 ## What Problem Does This Solve?
 
-SAR imagery is noisy in ways that are easy to misunderstand. A ship detector, segmentation model, or object-analysis pipeline may see granular speckle, thermal noise floors, banding, seams, or metadata-dependent calibration artifacts. Removing those effects can improve visual or denoising metrics, but it can also shift the image distribution that a detector learned.
+Radar images can contain speckle, thermal noise, banding and calibration artifacts. Filtering can make an image look clearer while changing the patterns a ship detector learned during training.
 
-This project turns that ambiguity into a repeatable screening workflow:
+I used the following checks to compare preprocessing methods.
 
-- compare raw imagery against four Stage-1 conditioning bundles;
-- separate paired denoising metrics from detector compatibility metrics;
-- preserve domain labels such as SLC, amplitude, intensity/power, and log-domain;
+- compare raw imagery against four Stage-1 conditioning bundles
+- separate paired denoising metrics from detector compatibility metrics
+- preserve domain labels such as SLC, amplitude, intensity/power, and log-domain
 - avoid operational claims unless a conditioned variant beats raw on the target downstream task.
 
-## Technical Version
+## Processing Pipeline
 
 The original project brief is a **SAR Stage-1 Conditioning Screening Report for Downstream Semantic Segmentation and Maritime Object Analysis**. Stage-1 sits after focusing/basic calibration and before downstream AI. It uses realistically available product metadata where possible, including calibration/noise vectors, NESZ/noise-floor information, mode/polarization metadata, and image-fitted estimates when metadata is missing.
 
-The implementation covers additive correction, multiplicative speckle handling, complex/SLC future work, paired denoising evaluation, downstream detector compatibility, artifact manifests, and reuse-first execution guards.
+The pipeline handles additive noise and multiplicative speckle. It records each run’s outputs so later evaluations can reuse them. Testing on complex SLC data remains future work.
 
 ## SAR Noise Model
 
-SAR observations are usually better treated as a combined noise problem, not a single generic "bad image" problem.
+Several kinds of noise can affect the same radar image.
 
 ![SAR noise model split](results/public/figures/readme/noise_model_split.svg)
 
@@ -44,7 +44,7 @@ SAR observations are usually better treated as a combined noise problem, not a s
 
 Domain labels matter:
 
-- **Complex SLC:** phase-aware complex data; required for serious Bundle C/MERLIN validation.
+- **Complex SLC:** Phase information is needed to validate Bundle C and MERLIN.
 - **Amplitude:** magnitude-like representation before intensity/power conversion.
 - **Intensity/power:** detected imagery common in public chips and GRD-like workflows.
 - **Log-domain:** useful for turning multiplicative speckle into a form that Gaussian denoisers can handle more naturally.
@@ -59,7 +59,7 @@ Domain labels matter:
 | Bundle A | metadata/noise-vector correction, image floor estimate, or structured additive fallback | Lee/refined Lee | intensity / GRD-like | interpretable screening and metadata-aware baseline | improves Mendeley denoising metrics vs raw, but trails raw detector mAP |
 | Bundle A conservative | milder A-family correction | milder Lee-style filtering | intensity / GRD-like | lower-risk A-family ablation | improves paired metrics vs raw, still not detector winner |
 | Bundle B | destriping / low-rank / artifact-aware correction | MuLoG/BM3D-style log-domain despeckling | intensity / log-intensity | paired denoising quality | strongest current PSNR/SSIM/MSE on Mendeley validation |
-| Bundle C | starlet complex denoising | MERLIN-style SLC self-supervision | complex SLC preferred | future SLC-first route | implemented as feasibility path; not fully proven without SLC data |
+| Bundle C | starlet complex denoising | MERLIN-style SLC self-supervision | complex SLC preferred | future SLC-first route | prototype awaiting validation with SLC data |
 | Bundle D | PnP/ADMM additive cleanup | Speckle2Void-style blind-spot despeckling | intensity / log-intensity | metadata-poor, mixed, or structure-preserving route | strong SSIM and edge-preservation behavior |
 
 ## Submethod Explainer
@@ -88,9 +88,9 @@ Domain labels matter:
 
 Start with raw as the control. Then choose the first conditioning route by product domain and noise regime:
 
-- use **Bundle C** if genuine complex SLC data are available;
-- use **Bundle A** first for intensity/GRD data with credible metadata or noise vectors;
-- use **Bundle B** for structured artifacts, striping, banding, and paired denoising quality;
+- use **Bundle C** if genuine complex SLC data are available
+- use **Bundle A** first for intensity/GRD data with credible metadata or noise vectors
+- use **Bundle B** for structured artifacts, striping, banding, and paired denoising quality
 - use **Bundle D** for intensity-only, mixed, unknown, or metadata-poor cases where structure preservation matters.
 
 ## Results
@@ -119,11 +119,11 @@ The Mendeley validation split has 100 matched noisy/reference SAR image pairs. H
   <img src="results/public/figures/denoising_edge_preservation.png" alt="Edge preservation comparison" width="48%">
 </p>
 
-Takeaway: **Bundle B gives the strongest paired denoising metrics in the current public validation.** Bundle D is also useful as a structure-preserving candidate.
+**Bundle B** scored highest across the five measures above. Bundle D came close on edge preservation.
 
 ### B. Detector Compatibility: SSDD/HRSID Lightweight YOLO Sweep
 
-Detector compatibility answers a different question: does this detector perform better after conditioning? In this setup, raw imagery remains strongest for the current lightweight YOLO detector baseline.
+The lightweight YOLO detector achieved its highest mAP on raw images in both datasets.
 
 | Dataset | Current detector winner | Best mAP | Interpretation |
 | --- | --- | ---: | --- |
@@ -134,7 +134,7 @@ Detector compatibility answers a different question: does this detector perform 
   <img src="results/public/figures/detector_map_comparison.png" alt="Detector mAP comparison" width="70%">
 </p>
 
-This does **not** mean denoising is useless. It means detector tuning and image-distribution shift matter. A detector trained or tuned on conditioned imagery could behave differently.
+These results apply to this detector and training setup. Retraining on processed imagery could change the outcome.
 
 ## How To Run
 
@@ -183,7 +183,7 @@ Dry-run the final detector sweep before any heavy run:
 .\.venv\Scripts\python.exe scripts\run_final_sweep.py --dry-run
 ```
 
-Only run the heavy detector sweep intentionally:
+Run the full detector sweep once you’ve checked the dry run.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\run_final_sweep.py
@@ -204,17 +204,17 @@ python3 -m venv .venv
 
 ## Streamlit App
 
-The app is a public-safe result browser and decision cockpit. It shows:
+The Streamlit app lets you compare saved results without rerunning experiments. It includes the following views.
 
-- project purpose and current conclusions;
-- additive vs multiplicative SAR noise explanations;
-- bundle routing and method tables;
-- Mendeley denoising metrics and figures;
-- SSDD/HRSID detector compatibility evidence;
-- visual panel/gallery sections when local artifacts are present;
+- project purpose and current conclusions
+- additive vs multiplicative SAR noise explanations
+- bundle routing and method tables
+- Mendeley denoising metrics and figures
+- SSDD/HRSID detector compatibility evidence
+- visual panel/gallery sections when local artifacts are present
 - graceful missing-artifact messages rather than accidental recomputation.
 
-By default the app uses the public surface. A separate private/internal mode exists in code for controlled local handoff workflows, but the public GitHub repo is framed for public-data validation.
+The default view uses the public results. An optional local mode supports internal datasets.
 
 ## Data
 
@@ -230,7 +230,7 @@ data/raw/Mendeley SAR dataset/
   Noisy_val/
 ```
 
-Sentinel-1 GRD/SLC utilities are included for optional sample search and future product-level validation. Credentials must be supplied through environment variables only; do not write credentials into configs.
+Sentinel-1 GRD/SLC utilities are included for optional sample search and future product-level validation. Credentials must be supplied through environment variables only. Keep them out of configuration files.
 
 ## Repo Structure
 
@@ -244,7 +244,7 @@ src/                          reusable Stage-1 conditioning and dataset code
 tests/                        lightweight test suite
 ```
 
-## What This Project Proves
+## Findings
 
 - A practical Stage-1 SAR conditioning screening framework can be run reproducibly.
 - Bundle B improves paired denoising metrics on Mendeley validation versus raw noisy input.
@@ -252,7 +252,7 @@ tests/                        lightweight test suite
 - Detector compatibility can be evaluated separately from denoising quality.
 - Raw remains the detector baseline for the current lightweight YOLO setup.
 
-## What This Project Does Not Prove
+## Limitations
 
 - It does not prove that one universal SAR denoiser exists.
 - It does not prove that denoising always improves detection or segmentation.
@@ -268,7 +268,7 @@ tests/                        lightweight test suite
 
 ## References And Method Notes
 
-The README intentionally keeps citations compact. See [docs/BUNDLE_METHOD_GUIDE.md](docs/BUNDLE_METHOD_GUIDE.md) and [docs/PDF_ALIGNMENT_AUDIT.md](docs/PDF_ALIGNMENT_AUDIT.md) for method-family mapping and original-brief alignment.
+For details on the methods and their relation to the project brief, see the [method guide](docs/BUNDLE_METHOD_GUIDE.md) and [alignment notes](docs/PDF_ALIGNMENT_AUDIT.md).
 
 Relevant method families include Sentinel-1 thermal/noise-vector correction, Lee/refined Lee speckle filtering, MuLoG/BM3D-style log-domain despeckling, starlet sparse denoising, plug-and-play ADMM, MERLIN, and Speckle2Void.
 
